@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.location.Location
+import android.location.Geocoder
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioAttributes
@@ -24,6 +25,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -58,6 +60,8 @@ class MainActivity : Activity() {
 
     private var weatherText = "در حال دریافت اطلاعات هواشناسی..."
     private var weatherForecast: JSONObject? = null
+    private var weatherLocationName = "در حال تشخیص شهر..."
+    private var weatherLocationDetails = ""
 
     private var currentPage = "home"
     private var secretNumber = Random.nextInt(1, 101)
@@ -1182,12 +1186,18 @@ class MainActivity : Activity() {
         val body = createScroll()
 
         addHeader(body)
-        addSectionTitle(body, "هواشناسی ۷ روزه")
+        addSectionTitle(body, "هواشناسی شهر $weatherLocationName")
+
+        if (weatherLocationDetails.isNotBlank()) {
+            body.addView(
+                makeText(weatherLocationDetails, 13f, muted),
+                LinearLayout.LayoutParams(-1, dp(32))
+            )
+        }
 
         val forecast = weatherForecast
 
         if (forecast == null) {
-
             body.addView(
                 makeText(weatherText, 16f, lightGold),
                 LinearLayout.LayoutParams(-1, dp(70))
@@ -1199,14 +1209,12 @@ class MainActivity : Activity() {
                 },
                 LinearLayout.LayoutParams(-1, dp(52))
             )
-
             return
         }
 
         val current = forecast.optJSONObject("current")
 
         if (current != null) {
-
             val temperature = current.optDouble("temperature_2m", 0.0)
             val code = current.optInt("weather_code", 0)
 
@@ -1218,16 +1226,9 @@ class MainActivity : Activity() {
             }
 
             currentCard.addView(makeText(weatherIcon(code), 42f, gold))
-
             currentCard.addView(
-                makeText(
-                    "${temperature.toInt()} درجه",
-                    28f,
-                    lightGold,
-                    true
-                )
+                makeText("${temperature.toInt()} درجه", 28f, lightGold, true)
             )
-
             currentCard.addView(
                 makeText(weatherDescription(code), 17f, white)
             )
@@ -1240,7 +1241,101 @@ class MainActivity : Activity() {
             )
         }
 
-        addSectionTitle(body, "پیش‌بینی روزانه")
+        // پیش‌بینی ساعتی ۲۴ ساعت آینده
+        addSectionTitle(body, "پیش‌بینی ساعت‌به‌ساعت ۲۴ ساعت آینده")
+
+        val hourly = forecast.optJSONObject("hourly")
+
+        if (hourly != null) {
+            val times = hourly.optJSONArray("time")
+            val temperatures = hourly.optJSONArray("temperature_2m")
+            val codes = hourly.optJSONArray("weather_code")
+            val rainChances =
+                hourly.optJSONArray("precipitation_probability")
+
+            if (times != null && temperatures != null) {
+                val horizontal = HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                }
+
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+
+                var shown = 0
+
+                for (i in 0 until times.length()) {
+                    if (shown >= 24) break
+
+                    val time = times.optString(i)
+                    val currentTime =
+                        current?.optString("time", "") ?: ""
+
+                    // ساعت جاری و ساعات بعدی نمایش داده می‌شوند.
+                    if (currentTime.isNotBlank() &&
+                        time.take(13) < currentTime.take(13)
+                    ) continue
+
+                    val temp = temperatures.optDouble(i, 0.0)
+                    val code = codes?.optInt(i, 0) ?: 0
+                    val chance = rainChances?.optInt(i, 0) ?: 0
+                    val hour = time.substringAfter("T", time)
+
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(12), dp(8), dp(12))
+                        background = createBackground(emerald, 16, gold)
+                    }
+
+                    card.addView(makeText(hour, 16f, lightGold, true))
+                    card.addView(makeText(weatherIcon(code), 30f, gold))
+                    card.addView(
+                        makeText("${temp.toInt()}°", 21f, white, true)
+                    )
+                    card.addView(
+                        makeText(weatherDescription(code), 12f, white)
+                    )
+                    card.addView(
+                        makeText("بارش: $chance٪", 13f, lightGold)
+                    )
+
+                    row.addView(
+                        card,
+                        LinearLayout.LayoutParams(dp(125), dp(155)).apply {
+                            marginEnd = dp(8)
+                        }
+                    )
+
+                    shown++
+                }
+
+                horizontal.addView(row)
+                body.addView(
+                    horizontal,
+                    LinearLayout.LayoutParams(-1, dp(170)).apply {
+                        bottomMargin = dp(12)
+                    }
+                )
+
+                if (shown == 0) {
+                    body.addView(
+                        makeText("اطلاعات ساعتی در دسترس نیست", 14f, white)
+                    )
+                }
+            } else {
+                body.addView(
+                    makeText("اطلاعات پیش‌بینی ساعتی موجود نیست", 14f, white)
+                )
+            }
+        } else {
+            body.addView(
+                makeText("اطلاعات پیش‌بینی ساعتی موجود نیست", 14f, white)
+            )
+        }
+
+        // پیش‌بینی روزانه هفت روز؛ امکانات قبلی حفظ شده‌اند.
+        addSectionTitle(body, "پیش‌بینی روزانه ۷ روز آینده")
 
         val daily = forecast.optJSONObject("daily")
 
@@ -1260,7 +1355,6 @@ class MainActivity : Activity() {
             daily.optJSONArray("precipitation_probability_max")
 
         for (i in 0 until dates.length()) {
-
             val date = dates.optString(i)
             val code = codes?.optInt(i, 0) ?: 0
             val maxTemp = maxTemps?.optDouble(i, 0.0) ?: 0.0
@@ -1278,50 +1372,26 @@ class MainActivity : Activity() {
             card.addView(
                 makeText(
                     "${getPersianWeekday(date)} - ${getPersianDateFromIso(date)}",
-                    17f,
-                    lightGold,
-                    true
+                    17f, lightGold, true
                 )
             )
-
             card.addView(makeText(weatherIcon(code), 34f, gold))
-
+            card.addView(makeText(weatherDescription(code), 15f, white))
             card.addView(
-                makeText(weatherDescription(code), 15f, white)
+                makeText("بیشترین دما: ${maxTemp.toInt()} درجه", 14f, white)
             )
-
             card.addView(
-                makeText(
-                    "بیشترین دما: ${maxTemp.toInt()} درجه",
-                    14f,
-                    white
-                )
+                makeText("کمترین دما: ${minTemp.toInt()} درجه", 14f, white)
             )
-
-            card.addView(
-                makeText(
-                    "کمترین دما: ${minTemp.toInt()} درجه",
-                    14f,
-                    white
-                )
-            )
-
             card.addView(
                 makeText(
                     "میزان بارش: ${"%.1f".format(Locale.US, rain)} میلی‌متر",
-                    14f,
-                    lightGold
+                    14f, lightGold
                 )
             )
-
             card.addView(
-                makeText(
-                    "احتمال بارندگی: $chance درصد",
-                    14f,
-                    lightGold
-                )
+                makeText("احتمال بارندگی: $chance درصد", 14f, lightGold)
             )
-
             card.addView(
                 makeText(
                     if (rain > 0.0 || chance > 0)
@@ -1652,18 +1722,57 @@ class MainActivity : Activity() {
 
     // دریافت هواشناسی ۷ روزه
 
+    private fun loadWeatherCityName(lat: Double, lon: Double) {
+        thread {
+            try {
+                @Suppress("DEPRECATION")
+                val addresses = Geocoder(
+                    this@MainActivity,
+                    Locale("fa")
+                ).getFromLocation(lat, lon, 1)
+
+                val address = addresses?.firstOrNull()
+                val city = address?.locality
+                    ?: address?.subAdminArea
+                    ?: address?.adminArea
+                    ?: "موقعیت فعلی"
+
+                val details = listOfNotNull(
+                    address?.subAdminArea,
+                    address?.adminArea,
+                    address?.countryName
+                ).distinct().filter { it != city }.joinToString("، ")
+
+                runOnUiThread {
+                    weatherLocationName = city
+                    weatherLocationDetails = details
+                    if (currentPage == "weather") showWeather()
+                    if (currentPage == "home") showHome()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    weatherLocationName = "موقعیت فعلی"
+                    weatherLocationDetails =
+                        "مختصات: %.4f ، %.4f".format(Locale.US, lat, lon)
+                    if (currentPage == "weather") showWeather()
+                }
+            }
+        }
+    }
+
     private fun loadWeather(lat: Double, lon: Double) {
 
-        thread {
+        loadWeatherCityName(lat, lon)
 
+        thread {
             var connection: HttpURLConnection? = null
 
             try {
-
                 val url = URL(
                     "https://api.open-meteo.com/v1/forecast" +
                         "?latitude=$lat&longitude=$lon" +
                         "&current=temperature_2m,weather_code" +
+                        "&hourly=temperature_2m,weather_code,precipitation_probability" +
                         "&daily=weather_code,temperature_2m_max," +
                         "temperature_2m_min,precipitation_sum," +
                         "precipitation_probability_max" +
@@ -1682,7 +1791,6 @@ class MainActivity : Activity() {
                 val result = JSONObject(response)
 
                 runOnUiThread {
-
                     weatherForecast = result
                     weatherText = "اطلاعات هواشناسی دریافت شد"
 
@@ -1693,14 +1801,11 @@ class MainActivity : Activity() {
                 }
 
             } catch (e: Exception) {
-
                 runOnUiThread {
-
                     weatherText = "دریافت اطلاعات هواشناسی ناموفق بود"
 
-                    if (currentPage == "home") {
-                        showHome()
-                    }
+                    if (currentPage == "home") showHome()
+                    if (currentPage == "weather") showWeather()
 
                     Toast.makeText(
                         this,
@@ -1708,7 +1813,6 @@ class MainActivity : Activity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-
             } finally {
                 connection?.disconnect()
             }
