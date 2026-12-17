@@ -42,12 +42,12 @@ import kotlin.random.Random
 
 class MainActivity : Activity() {
 
-    private val emerald = Color.rgb(5, 55, 43)
-    private val darkGreen = Color.rgb(3, 35, 28)
-    private val gold = Color.rgb(225, 184, 92)
-    private val lightGold = Color.rgb(248, 222, 160)
-    private val white = Color.WHITE
-    private val muted = Color.rgb(205, 213, 204)
+    private val emerald = Color.rgb(255, 255, 255)
+    private val darkGreen = Color.rgb(244, 248, 255)
+    private val gold = Color.rgb(25, 118, 210)
+    private val lightGold = Color.rgb(23, 54, 93)
+    private val white = Color.rgb(23, 54, 93)
+    private val muted = Color.rgb(113, 128, 150)
     private val holidayRed = Color.rgb(255, 105, 105)
 
     private lateinit var root: LinearLayout
@@ -86,8 +86,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = darkGreen
-        window.navigationBarColor = darkGreen
+        window.statusBarColor = gold
+        window.navigationBarColor = gold
 
         createMainLayout()
         showHome()
@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         return Button(this).apply {
             text = value
             textSize = 14f
-            setTextColor(darkGreen)
+            setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             background = createBackground(gold, 14)
             setOnClickListener { onClick() }
@@ -760,7 +760,7 @@ class MainActivity : Activity() {
                 day.toString(),
                 14f,
                 when {
-                    isToday || isSelected -> darkGreen
+                    isToday || isSelected -> Color.WHITE
                     isFriday -> holidayRed
                     event?.holiday == true -> holidayRed
                     else -> white
