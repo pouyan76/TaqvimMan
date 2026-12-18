@@ -6,9 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import java.util.Calendar
+import java.util.TimeZone
 
 object PrayerAlarmScheduler {
-
     private val prayerKeys = listOf(
         "fajr" to "adhan_fajr",
         "dhuhr" to "adhan_dhuhr",
@@ -16,41 +16,54 @@ object PrayerAlarmScheduler {
     )
 
     fun scheduleAll(context: Context) {
-        val prefs = context.getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
-
+        val prefs = context.getSharedPreferences(
+            "adhan_settings", Context.MODE_PRIVATE
+        )
         if (!prefs.getBoolean("adhan_auto_enabled", false)) {
             cancelAll(context)
             return
         }
 
         prayerKeys.forEach { (name, key) ->
-            val time = prefs.getString(key, null)
-            if (!time.isNullOrBlank()) {
-                scheduleNext(context, name, time)
+            prefs.getString(key, null)?.takeIf { it.isNotBlank() }?.let {
+                scheduleNext(context, name, it)
             }
         }
     }
 
     fun scheduleNext(context: Context, prayerName: String) {
-        val prefs = context.getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
-
+        val prefs = context.getSharedPreferences(
+            "adhan_settings", Context.MODE_PRIVATE
+        )
         if (!prefs.getBoolean("adhan_auto_enabled", false)) return
 
-        val key = prayerKeys.firstOrNull { it.first == prayerName }?.second ?: return
+        val key = prayerKeys.firstOrNull { it.first == prayerName }?.second
+            ?: return
         val time = prefs.getString(key, null) ?: return
-
         scheduleNext(context, prayerName, time)
     }
 
-    private fun scheduleNext(context: Context, prayerName: String, time: String) {
+    private fun scheduleNext(
+        context: Context,
+        prayerName: String,
+        time: String
+    ) {
         val parts = time.trim().substringBefore(" ").split(":")
         if (parts.size < 2) return
-
         val hour = parts[0].toIntOrNull() ?: return
         val minute = parts[1].toIntOrNull() ?: return
         if (hour !in 0..23 || minute !in 0..59) return
 
-        val calendar = Calendar.getInstance().apply {
+        val prefs = context.getSharedPreferences(
+            "adhan_settings", Context.MODE_PRIVATE
+        )
+        val zoneId = prefs.getString(
+            "adhan_timezone", TimeZone.getDefault().id
+        ) ?: TimeZone.getDefault().id
+
+        val calendar = Calendar.getInstance(
+            TimeZone.getTimeZone(zoneId)
+        ).apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
@@ -67,9 +80,9 @@ object PrayerAlarmScheduler {
             else -> return
         }
 
-        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-            putExtra("prayer_name", prayerName)
-        }
+        val intent = Intent(
+            context, PrayerAlarmReceiver::class.java
+        ).apply { putExtra("prayer_name", prayerName) }
 
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -78,18 +91,28 @@ object PrayerAlarmScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(
+            Context.ALARM_SERVICE
+        ) as AlarmManager
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            !alarmManager.canScheduleExactAlarms()
-        ) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !alarmManager.canScheduleExactAlarms()
+            ) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    calendar.timeInMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    calendar.timeInMillis,
+                    pendingIntent
+                )
+            }
+        } catch (_: SecurityException) {
             alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
-                pendingIntent
-            )
-        } else {
-            alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 calendar.timeInMillis,
                 pendingIntent
@@ -98,18 +121,22 @@ object PrayerAlarmScheduler {
     }
 
     fun cancelAll(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(
+            Context.ALARM_SERVICE
+        ) as AlarmManager
 
-        listOf(1101, 1102, 1103).forEach { requestCode ->
-            val intent = Intent(context, PrayerAlarmReceiver::class.java)
-            val pendingIntent = PendingIntent.getBroadcast(
+        listOf(1101, 1102, 1103).forEach { code ->
+            val intent = Intent(
+                context, PrayerAlarmReceiver::class.java
+            )
+            val pending = PendingIntent.getBroadcast(
                 context,
-                requestCode,
+                code,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
+            alarmManager.cancel(pending)
+            pending.cancel()
         }
     }
 }

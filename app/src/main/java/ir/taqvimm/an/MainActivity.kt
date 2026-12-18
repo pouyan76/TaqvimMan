@@ -975,6 +975,120 @@ class MainActivity : Activity() {
             )
         }
 
+
+        val adhanPrefs = getSharedPreferences(
+            "adhan_settings", MODE_PRIVATE
+        )
+        val autoAdhanSwitch = android.widget.Switch(this).apply {
+            text = "فعال‌سازی اذان خودکار (صبح، ظهر و عشا)"
+            textSize = 14f
+            setTextColor(lightGold)
+            isChecked = adhanPrefs.getBoolean("adhan_auto_enabled", false)
+
+            setOnCheckedChangeListener { button, checked ->
+                if (checked) {
+
+                    if (android.os.Build.VERSION.SDK_INT >=
+                        android.os.Build.VERSION_CODES.S
+                    ) {
+                        val alarmManager = getSystemService(
+                            android.content.Context.ALARM_SERVICE
+                        ) as android.app.AlarmManager
+
+                        if (!alarmManager.canScheduleExactAlarms()) {
+                            button.isChecked = false
+
+                            Toast.makeText(
+                                this@MainActivity,
+                                "برای اجرای دقیق اذان، دسترسی آلارم دقیق را فعال کنید و سپس به برنامه برگردید.",
+                                Toast.LENGTH_LONG
+                            ).show()
+
+                            try {
+                                startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                                    ).apply {
+                                        data = android.net.Uri.parse(
+                                            "package:$packageName"
+                                        )
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                    ).apply {
+                                        data = android.net.Uri.parse(
+                                            "package:$packageName"
+                                        )
+                                    }
+                                )
+                            }
+
+                            return@setOnCheckedChangeListener
+                        }
+                    }
+
+                    val currentTimings = prayerData
+                    if (currentTimings == null ||
+                        !saveAutoAdhanTimes(currentTimings)
+                    ) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "ابتدا اوقات شرعی را دریافت کنید",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        button.isChecked = false
+                        return@setOnCheckedChangeListener
+                    }
+
+                    adhanPrefs.edit()
+                        .putBoolean("adhan_auto_enabled", true)
+                        .apply()
+
+                    PrayerAlarmScheduler.scheduleAll(this@MainActivity)
+
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            1002
+                        )
+                    }
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "اذان خودکار فعال شد",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    adhanPrefs.edit()
+                        .putBoolean("adhan_auto_enabled", false)
+                        .apply()
+
+                    PrayerAlarmScheduler.cancelAll(this@MainActivity)
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "اذان خودکار غیرفعال شد",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        body.addView(
+            autoAdhanSwitch,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(12)
+            }
+        )
+
         addSectionTitle(body, "پخش اذان ایرانی")
 
         val audioCard = LinearLayout(this).apply {
@@ -1048,6 +1162,45 @@ class MainActivity : Activity() {
                 muted
             )
         )
+    }
+
+
+    private fun saveAutoAdhanTimes(
+        timings: JSONObject,
+        timezone: String? = null
+    ): Boolean {
+        val fajr = timings.optString("Fajr", "")
+            .trim().substringBefore(" ")
+        val dhuhr = timings.optString("Dhuhr", "")
+            .trim().substringBefore(" ")
+        val isha = timings.optString("Isha", "")
+            .trim().substringBefore(" ")
+
+        if (fajr.isBlank() || dhuhr.isBlank() || isha.isBlank()) {
+            return false
+        }
+
+        val prefs = getSharedPreferences(
+            "adhan_settings", MODE_PRIVATE
+        )
+
+        val zone = timezone
+            ?.takeIf { it.isNotBlank() && it != "null" }
+            ?: prefs.getString("adhan_timezone", null)
+                ?.takeIf { it.isNotBlank() && it != "null" }
+            ?: java.util.TimeZone.getDefault().id
+
+        prefs.edit()
+            .putString("adhan_fajr", fajr)
+            .putString("adhan_dhuhr", dhuhr)
+            .putString("adhan_isha", isha)
+            .putString("adhan_timezone", zone)
+            .apply()
+
+        if (prefs.getBoolean("adhan_auto_enabled", false)) {
+            PrayerAlarmScheduler.scheduleAll(this)
+        }
+        return true
     }
 
     // پخش اذان
@@ -1846,10 +1999,15 @@ class MainActivity : Activity() {
                 val json = JSONObject(response)
                 val data = json.getJSONObject("data")
                 val timings = data.getJSONObject("timings")
+                val timezone = data.optJSONObject("meta")
+                    ?.optString("timezone")
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                    ?: java.util.TimeZone.getDefault().id
 
                 runOnUiThread {
 
                     prayerData = timings
+                    saveAutoAdhanTimes(timings, timezone)
 
                     updateAdhanStatus("اوقات شرعی دریافت شد")
 

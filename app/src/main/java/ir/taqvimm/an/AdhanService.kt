@@ -42,6 +42,17 @@ class AdhanService : MediaSessionService() {
                         stopSelf()
                     }
                 }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    android.util.Log.e(
+                        "AdhanService",
+                        "Adhan playback failed",
+                        error
+                    )
+                    player?.stop()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             })
         }
 
